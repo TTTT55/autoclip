@@ -11,12 +11,22 @@ from engine.pipeline import start_job, get_job
 import os
 
 app = FastAPI(title="AutoClip AI API")
+
+# No cookie-based authentication is used by this API. Keep credentials disabled
+# so wildcard development origins and explicitly configured production origins
+# behave correctly in browsers.
+_configured_origins = os.getenv("AUTOCLIP_CORS_ORIGINS", "*")
+_allowed_origins = [
+    origin.strip()
+    for origin in _configured_origins.split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_allowed_origins or ["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 app.include_router(campaigns_router)
 app.include_router(publishing_router)
