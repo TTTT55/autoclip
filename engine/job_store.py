@@ -7,6 +7,7 @@ thread; use a dedicated queue/worker service for multi-instance execution.
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,15 +16,22 @@ def _database_path():
     return os.getenv("AUTOCLIP_JOB_DB", "data/autoclip-jobs.sqlite3")
 
 
+@contextmanager
 def _connect():
     path = Path(_database_path())
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(str(path), timeout=30)
     connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA journal_mode=WAL")
-    connection.execute("PRAGMA busy_timeout=30000")
-    return connection
-
+    try:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA busy_timeout=30000")
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
