@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi import Request
 from engine.youtube import download_youtube
 from engine.drive import download_drive
 from engine.clipper import clip_video
@@ -9,8 +10,25 @@ from app.campaigns import router as campaigns_router
 from app.publishing import router as publishing_router
 from engine.pipeline import start_job, get_job
 import os
+import secrets
 
 app = FastAPI(title="AutoClip AI API")
+
+_API_KEY = os.getenv("AUTOCLIP_API_KEY", "").strip()
+if os.getenv("AUTOCLIP_ENV", "development").lower() == "production" and not _API_KEY:
+    raise RuntimeError("AUTOCLIP_API_KEY must be set when AUTOCLIP_ENV=production")
+
+
+@app.middleware("http")
+async def require_api_key(request: Request, call_next):
+    if request.url.path != "/health" and _API_KEY:
+        supplied = request.headers.get("X-API-Key", "")
+        if not secrets.compare_digest(supplied, _API_KEY):
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=401, content={"detail": "A valid X-API-Key header is required."})
+    response = await call_next(request)
+    return response
+
 
 # No cookie-based authentication is used by this API. Keep credentials disabled
 # so wildcard development origins and explicitly configured production origins
