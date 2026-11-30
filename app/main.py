@@ -6,12 +6,20 @@ from engine.drive import download_drive
 from engine.clipper import clip_video
 from app.models import AIClipRequest
 from app.campaigns import router as campaigns_router
+from app.publishing import router as publishing_router
 from engine.pipeline import start_job, get_job
 import os
 
 app = FastAPI(title="AutoClip AI API")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(campaigns_router)
+app.include_router(publishing_router)
 
 
 @app.get("/health")
@@ -27,6 +35,12 @@ def clip(source: str, url: str, start: str, end: str):
 
 @app.post("/ai/clip")
 def ai_clip(request: AIClipRequest):
+    if request.campaign_url or request.campaign_title or request.campaign_brief:
+        if not request.campaign_brief or not request.campaign_brief.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Add the campaign brief before starting a campaign-aware clipping job.",
+            )
     return {"job_id": start_job(request)}
 
 
@@ -40,6 +54,9 @@ def ai_clip_status(job_id: str):
 
 @app.get("/download")
 def download(file: str):
-    if not os.path.isfile(file):
+    # Only serve generated files under the AutoClip temp directory.
+    root = os.path.realpath("temp")
+    requested = os.path.realpath(file)
+    if not requested.startswith(root + os.sep) or not os.path.isfile(requested):
         raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(file, filename=os.path.basename(file), media_type="video/mp4")
+    return FileResponse(requested, filename=os.path.basename(requested), media_type="video/mp4")

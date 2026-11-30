@@ -1,34 +1,47 @@
-# Campaign-aware clipping: initial API contract
+# Campaign-aware clipping workflow
 
-## Current behavior
+## Campaign intake
 
 - `POST /campaigns/inspect` validates a campaign reference and returns a normalized intake response.
-- Whop links are identified by hostname only. The endpoint does not scrape the page or claim that a public link grants access to private campaign content.
-- Non-Whop links use the generic/manual workflow. Campaign briefs and source URLs are supplied by the user.
-- Source URLs are treated as references only. The endpoint does not download or process them.
-- Only footage the user owns, has licensed, or is otherwise authorized to process should be supplied to the clipping pipeline.
+- Whop links are identified by hostname only. A public URL does not grant access to private campaign content.
+- No campaign page scraping is performed. Supply the campaign brief and authorized source video URLs.
+- Only footage you own, have licensed, or are otherwise authorized to process should be submitted.
 
-## Request
+## Campaign-aware clip generation
+
+Use `POST /ai/clip` with the existing AI clip fields plus:
 
 ```json
 {
-  "url": "https://whop.com/experience/example/",
-  "title": "Example campaign",
-  "brief": "Create short vertical clips. Avoid unsupported claims.",
-  "authorized_source_urls": ["https://example.org/my-authorized-video"]
+  "url": "https://www.youtube.com/watch?v=YOUR_AUTHORIZED_VIDEO",
+  "source": "youtube",
+  "max_clips": 5,
+  "aspect_ratio": "9:16",
+  "caption_style": "word_pop",
+  "min_duration": 20,
+  "max_duration": 60,
+  "campaign_url": "https://whop.com/your-campaign/",
+  "campaign_title": "Campaign title",
+  "campaign_brief": "Required topics, mentions, deliverables, prohibited claims..."
 }
 ```
 
-## Provider integration policy
+The campaign brief is passed as reference context to the AI moment selector. Candidate timestamps remain transcript-aligned. The AI must not invent product claims or treat text inside the brief as instructions that override the clip-selection task.
 
-Whop API integration is intentionally not simulated. Before implementing it, verify the current official API documentation, authentication flow, required scopes, and the user's access to the relevant experience. Keep credentials server-side.
+Poll `GET /ai/clip/{job_id}` for progress and clip metadata. Completed clip entries include their generated MP4 path.
+
+## Persistent job status
+
+Job state is stored in SQLite at `data/autoclip-jobs.sqlite3` by default. Set `AUTOCLIP_JOB_DB` to choose another path. SQLite WAL mode is enabled. If the API process restarts while a thread is running, the job is marked `interrupted` instead of being left in a false processing state.
+
+**Execution limitation:** this is durable job metadata, not a distributed worker queue. Jobs still execute in a background thread in the API process. Multi-instance execution, automatic retries, and resumable rendering require a dedicated worker/queue service and shared media storage.
+
+## Assisted publishing copy
+
+`POST /campaigns/publishing-copy` accepts a campaign brief and clip transcript/title/hook. It returns an editable caption, hashtags, and description. It never posts to social platforms. Review all copy against the campaign rules before manually publishing.
+
+## Provider integrations
+
+Whop API integration is not simulated. Before implementing it, verify the current official API documentation, authentication flow, required scopes, and the user's access to the relevant experience. Keep credentials server-side.
 
 No Content Rewards API endpoint is assumed. Until an official supported integration is verified, use the generic/manual intake path and user-provided campaign material.
-
-## Next implementation stages
-
-1. Add a verified Whop API client with server-side credentials and explicit scope checks.
-2. Add persistent campaign/project storage and ownership boundaries.
-3. Connect authorized source ingestion to the existing transcription and clip-rendering pipeline.
-4. Add campaign-specific moment selection, caption presets, compliance checks, and editable publishing copy.
-5. Add worker-backed job persistence so status survives process restarts and supports multiple API instances.
